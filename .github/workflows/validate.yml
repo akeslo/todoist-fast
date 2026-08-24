@@ -22,6 +22,9 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+          # Brand assets require a separate PR to home-assistant/brands
+          # (external repo, not fixable here) — ignored until that lands.
+          ignore: brands
 
   test:
     runs-on: ubuntu-latest

@@ -4,6 +4,7 @@
   "codeowners": ["@akeslo"],
   "config_flow": true,
   "documentation": "https://github.com/akeslo/todoist-fast",
+  "issue_tracker": "https://github.com/akeslo/todoist-fast/issues",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
   "requirements": ["todoist-api-python>=4.0.0,<5"],
