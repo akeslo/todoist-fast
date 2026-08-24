@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Todoist",
+        "data": {
+          "api_token": "API Token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect to Todoist",
+        "data": {
+          "api_token": "API Token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid API token",
+      "cannot_connect": "Failed to connect to Todoist"
+    }
+  }
+}
