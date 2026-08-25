@@ -262,9 +262,10 @@ class TodoistFastCard extends HTMLElement {
         }
 
         ha-card {
+          container-type: inline-size;
           background: var(--tf-bg);
           color: var(--tf-text);
-          padding: 22px 22px 18px;
+          padding: 12px 12px 10px;
           font-family: "Public Sans", -apple-system, sans-serif;
           box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0, 0, 0, 0.06));
         }
@@ -276,7 +277,7 @@ class TodoistFastCard extends HTMLElement {
           margin: 0 0 18px;
           font-family: "Bricolage Grotesque", Georgia, serif;
           font-weight: 600;
-          font-size: 15px;
+          font-size: clamp(11px, 5cqw, 15px);
           letter-spacing: 0.02em;
           text-transform: uppercase;
           color: var(--tf-text-dim);
@@ -306,7 +307,7 @@ class TodoistFastCard extends HTMLElement {
           margin: 0;
           font-family: "Bricolage Grotesque", Georgia, serif;
           font-weight: 600;
-          font-size: 18px;
+          font-size: clamp(12px, 6cqw, 18px);
           letter-spacing: -0.01em;
           flex: 1;
           min-width: 0;
@@ -316,7 +317,7 @@ class TodoistFastCard extends HTMLElement {
         }
 
         .heading .count {
-          font-size: 12px;
+          font-size: clamp(9px, 4cqw, 12px);
           font-weight: 600;
           color: var(--tf-text-dim);
           letter-spacing: 0.03em;
@@ -383,7 +384,7 @@ class TodoistFastCard extends HTMLElement {
         .task-text {
           flex: 1;
           min-width: 0;
-          font-size: 14.5px;
+          font-size: clamp(10.5px, 5.5cqw, 14.5px);
           line-height: 1.4;
           overflow-wrap: break-word;
         }
@@ -397,14 +398,14 @@ class TodoistFastCard extends HTMLElement {
 
         .task-description {
           margin-top: 2px;
-          font-size: 12.5px;
+          font-size: clamp(9px, 5cqw, 12.5px);
           color: var(--tf-text-dim);
           line-height: 1.35;
         }
 
         .due-badge {
           flex: none;
-          font-size: 11px;
+          font-size: clamp(8px, 3.5cqw, 11px);
           font-weight: 600;
           letter-spacing: 0.02em;
           padding: 2px 7px;
@@ -416,7 +417,8 @@ class TodoistFastCard extends HTMLElement {
         .due-badge.overdue { color: var(--tf-danger); background: color-mix(in srgb, var(--tf-danger) 14%, transparent); }
         .due-badge.future { color: var(--tf-text-dim); background: color-mix(in srgb, var(--tf-text-dim) 16%, transparent); }
 
-        .due-edit {
+        .due-edit,
+        .project-edit {
           flex: none;
           font-family: "Public Sans", sans-serif;
           font-size: 12px;
@@ -427,6 +429,10 @@ class TodoistFastCard extends HTMLElement {
           border-radius: 6px;
           padding: 1px 6px;
           cursor: pointer;
+        }
+
+        .project-edit {
+          max-width: 90px;
         }
 
         .delete-btn {
@@ -508,7 +514,7 @@ class TodoistFastCard extends HTMLElement {
           background: none;
           color: var(--tf-text);
           font-family: "Public Sans", sans-serif;
-          font-size: 14px;
+          font-size: clamp(10.5px, 5.5cqw, 14px);
           padding: 4px 2px 6px;
           transition: border-color 0.15s ease;
         }
@@ -616,6 +622,17 @@ class TodoistFastCard extends HTMLElement {
         });
         dateInput.focus();
         dateInput.showPicker?.();
+      }
+
+      const projectSelect = row.querySelector(".project-edit");
+      if (projectSelect) {
+        projectSelect.addEventListener("click", (e) => e.stopPropagation());
+        projectSelect.addEventListener("change", () => {
+          const target = projectSelect.value;
+          this._editingKey = null;
+          if (target !== entity) this._moveItem(entity, uid, target);
+          else this._paint();
+        });
       }
     });
 
@@ -754,7 +771,15 @@ class TodoistFastCard extends HTMLElement {
             <span class="task-text">${esc(item.summary)}</span>
             ${
               editing
-                ? `<input type="date" class="due-edit" value="${esc(isoDate)}" />`
+                ? `<input type="date" class="due-edit" value="${esc(isoDate)}" />` +
+                  (cfg.projects.length > 1
+                    ? `<select class="project-edit">${cfg.projects
+                        .map(
+                          (p) =>
+                            `<option value="${esc(p.entity)}" ${p.entity === entity ? "selected" : ""}>${esc(p.name || p.entity)}</option>`
+                        )
+                        .join("")}</select>`
+                    : "")
                 : badge && !completed
                 ? `<span class="due-badge ${bucket}">${esc(badge)}</span>`
                 : ""
@@ -796,6 +821,32 @@ class TodoistFastCard extends HTMLElement {
       item.due = prior;
       this._paint();
     });
+    await this._fetchAllItems();
+    this._paint();
+  }
+
+  async _moveItem(entity, uid, targetEntity) {
+    const items = this._itemsByEntity[entity] || [];
+    const index = items.findIndex((i) => i.uid === uid);
+    if (index === -1) return;
+    // Optimistic move: pull the item out of the source list and into the
+    // target list immediately, same pattern as _updateDue.
+    const [item] = items.splice(index, 1);
+    (this._itemsByEntity[targetEntity] || (this._itemsByEntity[targetEntity] = [])).push(item);
+    this._paint();
+    await this._hass
+      .callService("todoist_fast", "move_task", {
+        entity_id: entity,
+        item: uid,
+        target_entity_id: targetEntity,
+      })
+      .catch(() => {
+        items.splice(index, 0, item);
+        this._itemsByEntity[targetEntity] = (this._itemsByEntity[targetEntity] || []).filter(
+          (i) => i.uid !== uid
+        );
+        this._paint();
+      });
     await this._fetchAllItems();
     this._paint();
   }

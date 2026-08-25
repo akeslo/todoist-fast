@@ -16,17 +16,20 @@ the change the instant you make it.
 
 ## Features
 
-- Optimistic complete/uncomplete, add, delete, due-date, and description
-  edits — the UI updates immediately, the API call happens in the
-  background, and a failure rolls the UI back.
-- One `todo` entity per Todoist project.
+- Optimistic complete/uncomplete, add, delete, due-date, description, and
+  project-move edits — the UI updates immediately, the API call happens in
+  the background, and a failure rolls the UI back.
+- One `todo` entity per Todoist project. Moving a task between projects
+  (`todoist_fast.move_task` service) is a custom entity service — HA's
+  native `todo` domain has no concept of moving an item between lists.
 - Single-account config flow: paste an API token, done. Token rotation
   goes through Home Assistant's built-in reauth flow — no duplicate
   config entries.
 - Companion `todoist-fast-card`: multi-project view with a single shared
   add-row, due-date color coding and filtering, quick-add parsing
-  (`#Project`, `@today`, `@tomorrow`, weekday names, `M/D`), click-to-reschedule,
-  tap/hold actions, and a show/hide-completed toggle.
+  (`#Project`, `@today`, `@tomorrow`, weekday names, `M/D`), click-to-reschedule
+  (also lets you move the task to a different project when the card tracks
+  more than one), tap/hold actions, and a show/hide-completed toggle.
 
 ## Installation
 

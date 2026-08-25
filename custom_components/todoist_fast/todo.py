@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 import httpx
+import voluptuous as vol
 from homeassistant.components.todo import (
     TodoItem,
     TodoItemStatus,
@@ -13,6 +14,7 @@ from homeassistant.components.todo import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -34,6 +36,16 @@ async def async_setup_entry(
     async_add_entities(
         TodoistFastListEntity(coordinator, project_id, name)
         for project_id, name in coordinator.projects.items()
+    )
+
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        "move_task",
+        {
+            vol.Required("item"): cv.string,
+            vol.Required("target_entity_id"): cv.entity_id,
+        },
+        "async_move_task",
     )
 
 
@@ -136,6 +148,43 @@ class TodoistFastListEntity(CoordinatorEntity[TodoistFastCoordinator], TodoListE
         except httpx.HTTPError as err:
             self.coordinator.rollback(snapshot)
             raise HomeAssistantError(f"Failed to update task: {err}") from err
+
+    async def async_move_task(self, item: str, target_entity_id: str) -> None:
+        """Move a task to a different project (a different todo entity)."""
+        target_entity = self.platform.entities.get(target_entity_id)
+        if not isinstance(target_entity, TodoistFastListEntity):
+            raise HomeAssistantError(f"Unknown Todoist Fast list: {target_entity_id}")
+        target_project_id = target_entity._project_id
+        if target_project_id == self._project_id:
+            return
+
+        tasks = self.coordinator.data.get(self._project_id, [])
+        index = next((i for i, task in enumerate(tasks) if task.id == item), None)
+        if index is None:
+            raise HomeAssistantError(f"Unknown task id: {item}")
+        task = tasks[index]
+
+        def mutate(data: dict[str, list[TodoistFastTask]]) -> None:
+            data[self._project_id] = [
+                t for t in data.get(self._project_id, []) if t.id != item
+            ]
+            data.setdefault(target_project_id, []).append(
+                TodoistFastTask(
+                    id=task.id,
+                    content=task.content,
+                    checked=task.checked,
+                    project_id=target_project_id,
+                    description=task.description,
+                    due_date=task.due_date,
+                )
+            )
+
+        snapshot = self.coordinator.optimistic_apply(mutate)
+        try:
+            await self.coordinator.api.move_task(item, project_id=target_project_id)
+        except httpx.HTTPError as err:
+            self.coordinator.rollback(snapshot)
+            raise HomeAssistantError(f"Failed to move task: {err}") from err
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         def mutate(data: dict[str, list[TodoistFastTask]]) -> None:

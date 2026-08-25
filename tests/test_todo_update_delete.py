@@ -248,3 +248,84 @@ async def test_delete_todo_items_rolls_back_on_network_failure(hass):
         await entity.async_delete_todo_items(["t1"])
 
     assert len(coordinator.data["p1"]) == 1
+
+
+def _wire_platform(*entities):
+    """Fake the entity_platform lookup async_move_task relies on to resolve
+    target_entity_id -> the destination TodoistFastListEntity."""
+    platform = MagicMock()
+    platform.entities = {f"todo.{e._attr_name.lower()}": e for e in entities}
+    for e in entities:
+        e.platform = platform
+    return platform
+
+
+@pytest.mark.asyncio
+async def test_move_task_moves_between_projects_then_calls_api(hass):
+    coordinator = _make_coordinator(
+        hass, {"p1": [TodoistFastTask(id="t1", content="Buy milk", checked=False, project_id="p1")], "p2": []}
+    )
+    coordinator.api.move_task = AsyncMock()
+    source = TodoistFastListEntity(coordinator, "p1", "Inbox")
+    target = TodoistFastListEntity(coordinator, "p2", "Work")
+    _wire_platform(source, target)
+
+    await source.async_move_task("t1", "todo.work")
+
+    assert coordinator.data["p1"] == []
+    assert len(coordinator.data["p2"]) == 1
+    moved = coordinator.data["p2"][0]
+    assert moved.id == "t1"
+    assert moved.content == "Buy milk"
+    assert moved.project_id == "p2"
+    coordinator.api.move_task.assert_awaited_once_with("t1", project_id="p2")
+
+
+@pytest.mark.asyncio
+async def test_move_task_same_target_is_a_noop(hass):
+    coordinator = _make_coordinator(
+        hass, {"p1": [TodoistFastTask(id="t1", content="Buy milk", checked=False, project_id="p1")]}
+    )
+    coordinator.api.move_task = AsyncMock()
+    entity = TodoistFastListEntity(coordinator, "p1", "Inbox")
+    _wire_platform(entity)
+
+    await entity.async_move_task("t1", "todo.inbox")
+
+    assert len(coordinator.data["p1"]) == 1
+    coordinator.api.move_task.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_move_task_unknown_target_entity_raises(hass):
+    coordinator = _make_coordinator(
+        hass, {"p1": [TodoistFastTask(id="t1", content="Buy milk", checked=False, project_id="p1")]}
+    )
+    entity = TodoistFastListEntity(coordinator, "p1", "Inbox")
+    _wire_platform(entity)
+
+    with pytest.raises(HomeAssistantError):
+        await entity.async_move_task("t1", "todo.nonexistent")
+
+    assert len(coordinator.data["p1"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_move_task_rolls_back_on_failure(hass):
+    coordinator = _make_coordinator(
+        hass, {"p1": [TodoistFastTask(id="t1", content="Buy milk", checked=False, project_id="p1")], "p2": []}
+    )
+    request = httpx.Request("POST", "https://api.todoist.com/rest/v2/tasks/t1/move")
+    response = httpx.Response(500, request=request)
+    coordinator.api.move_task = AsyncMock(
+        side_effect=httpx.HTTPStatusError("server error", request=request, response=response)
+    )
+    source = TodoistFastListEntity(coordinator, "p1", "Inbox")
+    target = TodoistFastListEntity(coordinator, "p2", "Work")
+    _wire_platform(source, target)
+
+    with pytest.raises(HomeAssistantError):
+        await source.async_move_task("t1", "todo.work")
+
+    assert len(coordinator.data["p1"]) == 1
+    assert coordinator.data["p2"] == []

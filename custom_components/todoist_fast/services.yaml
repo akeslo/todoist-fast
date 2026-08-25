@@ -1,0 +1,16 @@
+move_task:
+  target:
+    entity:
+      integration: todoist_fast
+  fields:
+    item:
+      required: true
+      example: "6XVCQCf2Q35QQXpx"
+      selector:
+        text:
+    target_entity_id:
+      required: true
+      example: todo.work
+      selector:
+        entity:
+          integration: todoist_fast
