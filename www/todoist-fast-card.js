@@ -233,6 +233,45 @@ class TodoistFastCard extends HTMLElement {
     return items;
   }
 
+  // Edit mode is opened by clicking a row, so it needs a way out that does not
+  // depend on the date input keeping focus. These listeners live on the
+  // document because a click that lands outside the card never reaches the
+  // shadow root at all.
+  connectedCallback() {
+    if (this._dismissEdit) return;
+    this._dismissEdit = (e) => {
+      if (!this._editingKey || !this.shadowRoot) return;
+      // Shadow DOM retargets events at the document, so read the real path.
+      const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+      // A click on another row is handled by that row's own listener, which
+      // moves editing there. Clearing here would repaint it out from under it.
+      const inRow = path.some(
+        (n) => n && n.classList && n.classList.contains("row")
+      );
+      if (inRow) return;
+      this._editingKey = null;
+      this._paint();
+    };
+    this._dismissEditKey = (e) => {
+      if (e.key !== "Escape" || !this._editingKey) return;
+      this._editingKey = null;
+      this._paint();
+    };
+    document.addEventListener("pointerdown", this._dismissEdit, true);
+    document.addEventListener("keydown", this._dismissEditKey, true);
+  }
+
+  disconnectedCallback() {
+    if (this._dismissEdit) {
+      document.removeEventListener("pointerdown", this._dismissEdit, true);
+      this._dismissEdit = null;
+    }
+    if (this._dismissEditKey) {
+      document.removeEventListener("keydown", this._dismissEditKey, true);
+      this._dismissEditKey = null;
+    }
+  }
+
   _paint() {
     if (!this.shadowRoot) return;
     const cfg = this._config;
@@ -633,6 +672,14 @@ class TodoistFastCard extends HTMLElement {
           if (target !== entity) this._moveItem(entity, uid, target);
           else this._paint();
         });
+        // Without these the select traps edit mode: it takes focus away from
+        // the date input (suppressing its blur) but had no exit of its own.
+        projectSelect.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") {
+            this._editingKey = null;
+            this._paint();
+          }
+        });
       }
     });
 
@@ -761,7 +808,7 @@ class TodoistFastCard extends HTMLElement {
     const editing = this._editingKey === `${entity}::${item.uid}`;
     const isoDate = item.due ? new Date(item.due).toISOString().slice(0, 10) : "";
     return `
-      <div class="row ${completed ? "completed" : ""}" data-entity="${esc(entity)}" data-uid="${esc(item.uid)}">
+      <div class="row ${completed ? "completed" : ""} ${editing ? "editing" : ""}" data-entity="${esc(entity)}" data-uid="${esc(item.uid)}">
         <label class="check-wrap">
           <input type="checkbox" ${completed ? "checked" : ""} />
           <span class="check-mark"></span>
